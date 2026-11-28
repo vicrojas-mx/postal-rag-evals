@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 import anthropic
+
 from ingest.embeddings import LocalEmbedder
 from ingest.vectorstore import restore_vector_store, EMBEDDING_MODEL, INDEX_PATH
 from v1_classic.rag import answer, retrieve_context
@@ -15,6 +16,11 @@ ENGLISH_COMMON_WORDS = ["the", "he", "a", "an", "this", "that", "of", "to", "in"
 
 JUDGE_MODEL = "claude-sonnet-5-5"
 ANSWER_MODEL = "claude-opus-5-5"
+
+ANSWER_SUMMARY_METRICS = ["cites", "abstains", "language", "faithful"]
+
+PRICES = {"claude-opus-5-5": (4, 20), "claude-sonnet-5-5": (2, 10)}
+CACHE_MULTIPLIERS = {"cache_read_input_tokens": 0.1, "cache_creation_input_tokens": 1.25}
 
 JUDGE_SCHEMA = {
     "type": "object",
@@ -215,20 +221,175 @@ def calibrate_judge_prompt():
         save_line(new_judge_record, file_name= "answer_rejudge_" + formatted_time +".jsonl")
 
 
+def get_answers_records():
+    answer_baseline_path = Path(__file__).parent.parent.parent / "results" / "answer_baseline.jsonl"
+    with open(answer_baseline_path, "r") as f:
+        answers = [json.loads(line) for line in f if line.strip()]
+    return answers
+
+def get_answers_status_ok(answers_records):
+    return [answer for answer in answers_records if answer["status"] == "ok"]
+
+
+def rate(rows, metric):
+    if metric not in ANSWER_SUMMARY_METRICS:
+        return f"Metric {metric} not available"
+
+    total = 0
+    positive = 0
+    for row in rows:
+        if row[metric] != None:
+            total += 1
+            if row[metric] == True:
+                positive += 1
+
+    if total > 0:
+       rate = 100 * (positive / total)
+       return f"{positive}/{total}  {rate:.2f}%"
+    else:
+        return "--"
+
+def call_cost(model, usage):
+    if model is not None and usage is not None:
+        input_cost, output_cost = PRICES[model]
+        cost  = (usage["input_tokens"] * input_cost + usage["output_tokens"] * output_cost) / 1_000_000
+        return cost
+    else:
+        return 0.0
+
+def cached_cost(model, cache_type, tokens):
+    if model is not None and tokens:
+        input_cost, output_cost = PRICES[model]
+        cost = (tokens * input_cost * CACHE_MULTIPLIERS[cache_type]) / 1_000_000
+        return cost
+    else:
+        return 0.0
+
+def create_summary_header():
+    total_cases_rows = get_answers_records()
+    cases_ok = len(get_answers_status_ok(total_cases_rows))
+    cases_error = len(total_cases_rows) - cases_ok
+
+    summary_header = [
+        f"ANSWER EVAL — baseline   ({len(total_cases_rows)} cases, status ok: {cases_ok}, errors: {cases_error})",
+        f"answer model: {ANSWER_MODEL} | judge: {JUDGE_MODEL}\n"
+    ]
+    return summary_header
+
+def create_summary(rows):
+
+    summary_body = []
+    cites_total = rate(rows, "cites")
+    abstains_total = rate(rows, "abstains")
+    language_total = rate(rows, "language")
+    faithful_total = rate(rows, "faithful")
+    summary_body.append(f"OVERALL".ljust(26) + f"cites{" " * 14}abstains{" " * 12}language{" " * 12}faithful")
+    summary_body.append(f" ".ljust(26) + f"{cites_total:<18} {abstains_total:<19} {language_total:<19} {faithful_total:<18}")
+
+    # by type
+    directs = [answer for answer in rows if answer["tags"][0] == "direct"]
+    direct_totals = [rate(directs, metric) for metric in ANSWER_SUMMARY_METRICS]
+
+    paraphrases = [answer for answer in rows if answer["tags"][0] == "paraphrase"]
+    paraphrase_totals = [rate(paraphrases, metric) for metric in ANSWER_SUMMARY_METRICS]
+
+    disambiguations = [answer for answer in rows if answer["tags"][0] == "disambiguation"]
+    disambiguation_totals = [rate(disambiguations, metric) for metric in ANSWER_SUMMARY_METRICS]
+
+    out_of_scopes = [answer for answer in rows if answer["tags"][0] == "out_of_scope"]
+    out_of_scopes_totals = [rate(out_of_scopes, metric) for metric in ANSWER_SUMMARY_METRICS]
+
+    type_values = [
+        (f" direct({len(directs)})", direct_totals[0], direct_totals[1], direct_totals[2], direct_totals[3]),
+        (f" paraphrase({len(paraphrases)})", paraphrase_totals[0], paraphrase_totals[1], paraphrase_totals[2], paraphrase_totals[3]),
+        (f" disambiguation({len(disambiguations)})", disambiguation_totals[0], disambiguation_totals[1], disambiguation_totals[2], disambiguation_totals[3]),
+        (f" out_of_scope({len(out_of_scopes)})", out_of_scopes_totals[0], out_of_scopes_totals[1], out_of_scopes_totals[2], out_of_scopes_totals[3])
+    ]
+
+    summary_body.append("\n\n by type:")
+    for value in type_values:
+        summary_body.append(f"  {value[0]:<22}  {value[1]:<18}  {value[2]:<18}  {value[3]:<18}  {value[4]:<18}")
+
+    # by lang
+    en_answers = [answer for answer in rows if answer["tags"][1] == "en"]
+    en_totals = [rate(en_answers, metric) for metric in ANSWER_SUMMARY_METRICS]
+    es_answers = [answer for answer in rows if answer["tags"][1] == "es"]
+    es_totals = [rate(es_answers, metric) for metric in ANSWER_SUMMARY_METRICS]
+    spanglish_answers = [answer for answer in rows if answer["tags"][1] == "spanglish"]
+    spanglish_totals = [rate(spanglish_answers, metric) for metric in ANSWER_SUMMARY_METRICS]
+
+    by_lang_values = [
+        (f" en({len(en_answers)})", en_totals[0], en_totals[1], en_totals[2], en_totals[3]),
+        (f" es({len(es_answers)})", es_totals[0], es_totals[1], es_totals[2], es_totals[3]),
+        (f" spanglish({len(spanglish_answers)})", spanglish_totals[0], spanglish_totals[1], spanglish_totals[2], spanglish_totals[3]),
+    ]
+
+
+    summary_body.append("\n\n by lang:")
+    for value in by_lang_values:
+        summary_body.append(f"  {value[0]:<22}  {value[1]:<18}  {value[2]:<18}  {value[3]:<18}  {value[4]:<18}")
+
+    # Cost and latency totals
+    answer_cost = 0
+    judge_cost = 0
+    latency_time = 0
+    cache_creation_input_tokens_cost = 0
+    cache_read_input_tokens = 0
+
+
+    for answer_row in rows:
+        answer_cost += call_cost(answer_row["model"], answer_row["usage"])
+        judge_cost += call_cost(answer_row["judge_model"], answer_row["judge_usage"])
+        latency_time += answer_row["latency_s"]
+        judge_usage = answer_row["judge_usage"]
+        if judge_usage is not None:
+            cache_creation_input_tokens_cost += cached_cost(answer_row["judge_model"], "cache_creation_input_tokens", judge_usage.get("cache_creation_input_tokens") or 0)
+            cache_read_input_tokens += cached_cost(answer_row["judge_model"], "cache_read_input_tokens", judge_usage.get("cache_read_input_tokens") or 0)
+
+
+    total_cost = answer_cost + judge_cost + cache_creation_input_tokens_cost + cache_read_input_tokens
+    average_cost_per_case = total_cost / len(rows)
+    latency_time_per_case = latency_time / len(rows)
+    cache_creation_input_tokens_cost_avg = cache_creation_input_tokens_cost / len(rows)
+    cache_read_input_tokens_avg = cache_read_input_tokens / len(rows)
+
+    summary_body.append("\n")
+    summary_body.append(f"cost: ${total_cost:.3f} total ({average_cost_per_case:.3f} per case) | answer ${answer_cost:.3f} + judge ${judge_cost:.3f}")
+    summary_body.append(f"cached creation input tokens cost: ${cache_creation_input_tokens_cost_avg:.3f} per case (mean) | cache_read_input_tokens: ${cache_read_input_tokens_avg:.3f} per case (mean)")
+    summary_body.append(f"latency time: {latency_time_per_case:.3f} s per case (mean)")
+    return summary_body
+
+def write_summary():
+
+    valid_records = get_answers_records()
+
+    summary_path = Path(__file__).parent.parent.parent / "results" / "answer_summary.txt"
+    with open(summary_path, "w") as f:
+        for line in create_summary_header():
+            print(line)
+            f.write(line + "\n")
+
+        for line in create_summary(valid_records):
+            print(line)
+            f.write(line + "\n")
+
+
+
 if __name__ == "__main__":
-    calibrate_judge = False
+    mode = "summary"
     load_dotenv(override=True)
 
-    if not calibrate_judge:
+    if mode == "run":
         clear_file("answer_baseline.jsonl")
 
-    client = anthropic.Anthropic()
-    embedder = LocalEmbedder(EMBEDDING_MODEL)
-    store = restore_vector_store(INDEX_PATH, embedder=embedder)
+    if mode == "calibrate_judge" or mode == "run":
+        client = anthropic.Anthropic()
+        embedder = LocalEmbedder(EMBEDDING_MODEL)
+        store = restore_vector_store(INDEX_PATH, embedder=embedder)
 
-    if calibrate_judge == True:
+    if mode == "calibrate_judge":
         calibrate_judge_prompt()
-    else:
+    elif mode == "run":
         PILOT_IDS = None  # ["q01", "q02", "q06", "q27", "oos01"]
         filtered_cases = [case for case in load_cases() if PILOT_IDS is None or case["id"] in PILOT_IDS]
 
@@ -239,3 +400,5 @@ if __name__ == "__main__":
                 line_error = {"id": case["id"], "error": e.message}
                 save_line(line_error, file_name="answer_errors.jsonl")
                 continue
+
+    write_summary()
