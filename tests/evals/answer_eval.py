@@ -82,7 +82,7 @@ def grade_same_language(text, lang)->bool | None:
         return None
 
     spanish_percentage = text_lang_percentage(text, SPANISH_COMMON_WORDS)
-    english_percentage = text_lang_percentage(text, SPANISH_COMMON_WORDS)
+    english_percentage = text_lang_percentage(text, ENGLISH_COMMON_WORDS)
 
     if lang == "es":
         return True if spanish_percentage > english_percentage else False
@@ -90,19 +90,6 @@ def grade_same_language(text, lang)->bool | None:
         return True if english_percentage > spanish_percentage else False
     else:
         return True if lang == "spanglish" else False
-
-def is_text_in_lang(text, lang_common_words, percentage)->bool:
-    split_text = text.lower().split()
-
-    if len(split_text) == 0:
-        return False
-
-    count_lang_words = 0
-    for word in lang_common_words:
-        count_lang_words += split_text.count(word)
-
-    is_language =  True if count_lang_words/len(split_text) > percentage else False
-    return is_language
 
 def text_lang_percentage(text, lang_common_words)->float:
     split_text = text.lower().split()
@@ -177,8 +164,8 @@ def run_case(case: dict, client, store, model) -> dict:
     language = grade_same_language(result["text"], case["tags"][1])
     faithful = judge_faithful(case["question"], result["context"], result["text"], client, model) if not is_oos else None
     reason = faithful["verdict"]["reason"] if faithful and faithful["verdict"] else None
-    judge_model = faithful["judge_model"] if not is_oos else None
-    judge_usage = faithful["judge_usage"] if not is_oos else None
+    judge_model = faithful["judge_model"] if faithful else None
+    judge_usage = faithful["judge_usage"] if faithful else None
 
     line = {
         "id": case["id"],
