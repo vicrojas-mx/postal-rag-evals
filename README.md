@@ -1,6 +1,6 @@
 # postal-rag-evals
 
-![CI](https://github.com/vicrojas-mx/postal-rag-evals/actions/workflows/tests.yml/badge.svg)https://github.com/vicrojas-mx/postal-rag-evals/actions/workflows/tests.yml
+![CI](https://github.com/vicrojas-mx/postal-rag-evals/actions/workflows/tests.yml/badge.svg)
 
 
 
