@@ -17,8 +17,20 @@ A RAG over the USPS Retail Operations Handbook, with evals: classic RAG, measure
 PDF → sections → chunks → voyage-4-nano → vector store → Claude Opus 5.5 → Sonnet 5.5 judge
 
 ## ▶️ How to run the project
-venv, pip install -r requirements.txt, .env with your key, and the commands
+```bash
+# 1. Setup
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env                                   # then add your ANTHROPIC_API_KEY
 
+# 2. Test & Build Index
+pytest tests/unit                                      # fast tests, no API calls
+PYTHONPATH=src python -m ingest.vectorstore            # build the vector index (first run downloads ~1 GB model)
+
+# 3. Run Evals
+PYTHONPATH=src python tests/evals/retrieval_eval.py    # retrieval eval (free)
+PYTHONPATH=src:. python tests/evals/answer_eval.py     # answer eval (~$0.61, set mode="run")
+```
 ## 🗺️ Roadmap
 V2 agentic, V3 RAGAS/DeepEval + red-teaming
 
