@@ -2,11 +2,28 @@
 
 ![CI](https://github.com/vicrojas-mx/postal-rag-evals/actions/workflows/tests.yml/badge.svg)
 
+# Description
+A RAG over the USPS Retail Operations Handbook, with evals: classic RAG, measured honestly.
+
+## 📊 Evaluation Results
+
+| 🔍 Category | 📈 Metrics & Results | 📝 Notes |
+| :--- | :--- | :--- |
+| **Retrieval** | **Hit@4:** `1.00` · **MRR:** `0.89` | 27 human-verified questions |
+| **Answers** | **Cites:** `27/27` · **Abstains:** `30/32` · **Faithful:** `19/27` judge / `~23/27` calibrated | Grounded citations & calibrated faithfulness |
+| **Cost** | **`$0.61`** per full eval run | `~3 min` total runtime |
+
+## 🏗️Architecture
+PDF → sections → chunks → voyage-4-nano → vector store → Claude Opus 5.5 → Sonnet 5.5 judge
+
+## ▶️ How to run the project
+venv, pip install -r requirements.txt, .env with your key, and the commands
+
+## 🗺️ Roadmap
+V2 agentic, V3 RAGAS/DeepEval + red-teaming
 
 
-# Design Notes
-
-Raw notes for the README. Each decision gives the reason behind it.
+## Design Notes
 
 ## Source document
 - USPS Handbook PO-209, *Retail Operations Handbook* (August 2023), a public PDF of 136 pages.
