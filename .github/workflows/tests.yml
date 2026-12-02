@@ -15,7 +15,7 @@ jobs:
           python-version: "3.14"
       - name: Install dependencies
         run: |
-          pip install torch --index-url https://downloads.pytorch.org/whl/cpu
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
       - name: Type check
         run: mypy
