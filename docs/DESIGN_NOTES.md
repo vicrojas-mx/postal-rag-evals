@@ -22,9 +22,13 @@ Raw notes for the README. Each decision gives the reason behind it.
 
 ## Cleanup decisions
 - **Whitespace normalization:** the PDF wraps long titles across lines (`"...Retail \nPersonnel"`), and the line breaks are mid-sentence, not paragraph breaks. The LLM writes its own formatting, and embeddings don't need it.
+
 - **Headers/footers:** stripped per page **before** normalization, while line boundaries still exist. On normal pages the header is 2 lines; on chapter-first pages it's 1 line (the next line is the chapter title, which must survive). Markers live in one constant (`HEADER_MARKERS`).
+
 - **Glued chapter numbers:** the PDF renders `"10Product Offerings"` with no space. `find_title()` tries the exact title first, then the glued variant. I kept the source text as-is (source fidelity) and made the matching tolerant.
+
 - **Unicode:** characters in Unicode category C (control, format, private-use font glyphs such as `` bullets) are removed, except `\n`, `\r`, `\t`. One rule instead of hardcoding each character.
+
 - **Blank pages** (`"This page intentionally left blank"`) are dropped.
 
 ## Front matter
@@ -35,37 +39,57 @@ Raw notes for the README. Each decision gives the reason behind it.
 
 ## Breadcrumbs
 - Problem: section names repeat. "Ordering Supplies" appears 3 times (RSS equipment, Toshiba printer, Self-Service Kiosk), and "Cash Drawers" 3 times.
+
 - Each chunk carries its family path, e.g. `7 Equipment and Supplies > 7-14 Self-Service Kiosk > 7-14.2 Ordering Supplies`.
+
 - Built in one pass with a stack keyed by `depth` (child → parent, like parent pointers).
-- The breadcrumb is prepended to `page_content`, so the parent context goes into the embedding too.
+
+- The breadcrumb is prepended to `page_content`, so the parent context goes into the embedding too, to facilitate the search for queries and right context retrieval.
 
 ## Metadata is denormalized on purpose
 - Every chunk repeats its section metadata (`title`, `breadcrumbs`, `page_label`, `depth`, `source`, `chunk_index`).
+
 - Vector stores return chunks one by one and don't do joins. As with star schemas / OLAP cubes, it's cheaper to denormalize up front than to join at query time.
+
 - Cost: about 350 chunks × ~200 bytes ≈ 70 KB. DRY applies to logic, not always to data.
+
 - The embedding (from `page_content`) **finds** the chunk. The metadata **says where it came from** (citations, filtering, evals).
 
 ## Embeddings: local model behind an interface
 - Anthropic doesn't offer an embeddings model; its docs point to Voyage AI. For V1 I run **`voyageai/voyage-4-nano`** locally (open-weight, Apache 2.0, about 0.3B params) via `sentence-transformers`, with `truncate_dim=1024`.
+
 - Why local first: free, offline, no extra vendor account, and CI can run it without secrets. Paid options (Voyage API `voyage-4`, Bedrock Titan) are the next step and get **compared through the evals**, not chosen on faith.
+
 - `LocalEmbedder` implements LangChain's `Embeddings` interface (`embed_documents` / `embed_query`), so swapping providers or plugging into any vector store is a one-line change.
+
 - **Asymmetric retrieval:** `encode_query` and `encode_document` add different instruction prefixes, so a question lands near its answer, not near other questions.
+
 - Only `page_content` is embedded. Metadata travels alongside for citations. That's why the breadcrumb is inside `page_content`: it brings the parent context into the vector.
+
 - **Accepted risk:** `trust_remote_code=True` runs code from the model's Hugging Face repo locally. Acceptable for a local portfolio project; for production, pin the model revision and review the code.
 
 ### Sanity check: semantic, not keyword
 - Query `"how do I get more paper for the kiosk?"` against three chunks: 7-14.2 Ordering Supplies **0.230** vs Name Tags 0.124 / 0.131. It won, but "kiosk" appears in both the query and the chunk, so lexical overlap helped.
+
 - Harder test, a paraphrase with **zero key-word overlap**: `"where do I request more rolls for the self-serve machine?"` (no "kiosk", "paper", or "supplies"). 7-14.2 still ranked first, and the gap widened: **0.242** vs 0.103 / 0.104. The model mapped "self-serve machine" ≈ "kiosk" and "rolls" ≈ "consumables/supplies".
-- **Spanglish (code-switched) query:** 7-14.2 still ranked first at **0.226** vs 0.098 / 0.101, so the multilingual model bridged Spanish/Spanglish wording to an English chunk. *¿dónde pido más rollos pa' la máquina self-serve, carnal?* This matters because many postal workers speak Spanish, so multilingual queries will get their own eval set.
-- Contrast: my earlier hand-built keyword RAG ([rag-by-hand](https://github.com/vicrojas-mx/rag-by-hand)) missed synonyms like "phone" and "money". Embeddings fix that class of failure.
+
+- **Spanglish (code-switched) query:** 7-14.2 still ranked first at **0.226** vs 0.098 / 0.101, so the multilingual model bridged 
+
+- Spanish/Spanglish wording to an English chunk. *¿dónde pido más rollos pa' la máquina self-serve, carnal?* This matters because many postal workers speak Spanish, so multilingual queries will get their own eval set.
+
+- Contrast: my earlier hand-built keyword RAG ([rag-by-hand](https://github.com/vicrojas-mx/rag-by-hand)) missed synonyms like "phone" and "money". Embeddings fix that class of failure, earlier work was funded in syntactical search instead of semantical, this new version improves the search of content.
+
 - Similarity scores sit close together, so ranking and relative gap matter more than the absolute value.
 
 ## Evals
 
 ### v1: retrieval eval (free, deterministic)
 - 27 human-verified questions (direct / paraphrase / disambiguation × en / es / spanglish), with the expected section checked against the PDF by hand.
+
 - Metrics: hit@4, recall@4, rank, MRR. **Family rule:** an expected parent section accepts any of its child chunks (title-only parents aren't indexed), in one direction only.
+
 - Baseline: hit@4 1.00, recall@4 1.00, **MRR 0.89** (paraphrase 0.77 is the weakest). hit@4 is saturated, so MRR is the discriminating metric.
+
 - **Grader bug found and fixed:** a reversed family rule under-reported hit@4 as 0.88. The unit test had been written to match the buggy code. Tests come from the spec, not from the implementation, and every grader has negative test cases.
 
 ### v2: answer eval (Claude Opus 5.5 answers, Claude Sonnet 5.5 judge)
