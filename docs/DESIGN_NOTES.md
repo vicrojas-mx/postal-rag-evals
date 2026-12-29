@@ -128,3 +128,10 @@ Raw notes for the README. Each decision gives the reason behind it.
 ## Roadmap
 - V1: classic RAG (embeddings + vector store + retriever + LLM) with an eval harness (DeepEval + pytest, GitHub Actions).
 - V2: agentic RAG, where V1's retriever becomes the agent's tool. Same eval suite, comparing accuracy, latency, and cost. No assumption that agentic wins; the numbers decide.
+
+## V2a: agent tool
+- Tool: Created the get_context_from_query_string tool definition to perform the search of relevant context on the usps retail operations manual. I reused the V1 retriever function used on the postal-rag-eval classic v1 to use it as a point of comparison for the rag process in an agentic way.
+- Description: The tool should be called for searching relevant information to solve doubts of customers and usps employees on the usps retail store operations po-209_-_2023 about the most important topics of interests or activities that are performed on such stores.
+- Query: Natural language used to query the tool, similar as a customer or any employee at the usps retail store were asking to an experienced worker, the responses must be evaluated in the rag process as we did it for v1.
+- Return value: For the moment (12/29/2026) I'm returning the most relevant information regarding the query made by the user (customer or usps employee), the evaluation of the accuracy of the responses will be performed for future date.
+- Testing: A couple of unit tests were made to validate the functionality of the retrieval context search tool for postal-rag-evals v2, I used a mocked store to comply with the nature of unit tests as loading a real store would take longer time and by the real size of a store it would be prone to error, impeding the right testing of the context search tool. The mocked store complied with the requirements of data structure and sample data of a real store.
