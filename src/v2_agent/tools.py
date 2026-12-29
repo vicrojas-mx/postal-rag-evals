@@ -1,3 +1,5 @@
+from v1_classic.rag import retrieve_context
+
 SEARCH_TOOL_PARMS = {
     "name": "search_usps_retail_handbook",
     "description": ("Tool that should be called for searching relevant information to solve doubts of customers and usps employees on the usps retail store operations, services and policies " 
@@ -31,3 +33,16 @@ SEARCH_TOOL_PARMS = {
         "required": ["query"]
     }
 }
+
+
+def get_context_from_query_string(query_dict, store):
+    if not isinstance(query_dict, dict):
+        raise TypeError((f"Expected a dict, got {type(query_dict).__name__}"))
+
+    if "query" not in query_dict:
+        raise ValueError("Missing required field: 'query'")
+
+    user_query = query_dict["query"] 
+    context, _ = retrieve_context(user_query, store)
+
+    return context
