@@ -1,65 +1,145 @@
 import pytest
-from langchain_core.documents import Document
-from v2_agent.tools import get_context_from_query_string
+from v2_agent.agent import run_agent
+from test_tools_unit import SimilarityStoreMock
+from types import SimpleNamespace
 
-class SimilarityStoreMock:
-   
-    def similarity_search_with_score(self, query, k):
+def fake_create(**kwargs):
+    messages = kwargs["messages"]
+    reason = messages[0]["content"]
+    fake_client.last_messages = messages  
 
-        mock_docs = [
-            Document(
-                    page_content="Work Managers are responsible for ensuring that employees are working their assigned schedules.",
-                    metadata={
-                        "breadcrumbs": "5 Schedules > 5-2 Adherence to Postal Service Schedules > 5-2.1 Work", 
-                        "page_label": "20",
-                        "title": "5-2 Adherence to Postal Service Schedules"
-                        }
-                    ), 
-            Document(
-                    page_content=("Lobby and retail services should be scheduled during hours most "
-                                  "appropriate to the needs of the majority of customers in the local area. Postal "
-                                  "Service units located in a business area normally would be open during "
-                                   "hours maintained by that business community. "),
-                    metadata={
-                        "breadcrumbs": "5 Schedules > 5-3 Office Hours", 
-                        "page_label": "20",
-                        "title": "5-3 Office Hours"
-                        }
-                    ),
-            Document(
-                    page_content=("Postal Service funds must be kept safe without loaning, using, depositing in "
-                                  "an unauthorized bank, or exchanging for other funds. Postal Service funds "
-                                  "must always be kept separate from personal funds. Keep Postal Service "
-                                  "funds inaccessible to the public and concealed from view "
-                    ),
-                    metadata={
-                        "breadcrumbs": "6 Security and Safety > 6-8 Funds", 
-                        "page_label": "26",
-                        "title": "6-8 Funds"
-                    }
+    match reason:
+        case "test_direct":
+            return  SimpleNamespace(
+                stop_reason="end_turn",
+                content=[
+                SimpleNamespace(type="text", text="Priority Mail Express refunds require Form 3533.")
+                ]
             )
-        ] 
+        case "test_refusal":
+            return SimpleNamespace(
+                stop_reason="refusal",
+                content=[]
+            )
+        
+        case "test_one_tool":
+            if len(messages) == 1:
+                return SimpleNamespace(
+                    stop_reason="tool_use",
+                    content=[
+                        SimpleNamespace(type="text", text="Let me search the handbook for that."),
+                        SimpleNamespace(
+                            type="tool_use",
+                            id="toolu_01test123",
+                            name="search_usps_retail_handbook",
+                            input={"query": "priority mail express refund policy"}
+                        )
+                    ]
+                )
+            else:
+                if len(messages) > 1:
+                    return  SimpleNamespace(
+                            stop_reason="end_turn",
+                            content=[
+                            SimpleNamespace(type="text", text="Final result after used a tool once")
+                            ]
+                        )
+        
+        case "test_two_tools":
+            if len(messages) == 1:
+                return SimpleNamespace(
+                        stop_reason="tool_use",
+                        content=[
+                            SimpleNamespace(
+                                type="tool_use",
+                                id="toolu_01_first",
+                                name="search_usps_retail_handbook",
+                                input={"query": "stamp exchange policy"}
+                            ),
+                            SimpleNamespace(
+                                type="tool_use",
+                                id="toolu_02_second",
+                                name="search_usps_retail_handbook",
+                                input={"query": "damaged stamp refund"}
+                            )
+                        ]
+                    )
+            else:
+                if len(messages) > 1:
+                    return  SimpleNamespace(
+                            stop_reason="end_turn",
+                            content=[
+                            SimpleNamespace(type="text", text="Final result after used a tool twice")
+                            ]
+                    )
+            
+        case "test_is_error":
+             if len(messages) == 1:
+                return SimpleNamespace(
+                        stop_reason="tool_use",
+                        content=[
+                            SimpleNamespace(
+                                type="tool_use",
+                                id="toolu_bad_call",
+                                name="search_usps_retail_handbook",
+                                input={"wrong_key": "stamp prices"} 
+                            )
+                        ]
+                    )
+             else: 
+                if len(messages) > 1:
+                    return  SimpleNamespace(
+                            stop_reason="end_turn",
+                            content=[
+                            SimpleNamespace(type="text", text="Final result after having an error")
+                        ]
+                    )
+        case "test_maximum_calls" :
+            return  SimpleNamespace(
+                            stop_reason="tool_use",
+                            content=[
+                            SimpleNamespace(type="text", text="Agent executed more calls to the tools than the maximum allowed")
+                        ]
+                    )
+ 
 
-        search_res_with_score = [(doc, score) for score, doc in enumerate(mock_docs)]
-        return search_res_with_score
+fake_client = SimpleNamespace(
+    beta=SimpleNamespace(messages=SimpleNamespace(create=fake_create))
+)
 
-
-def test_similarity_search():
+def test_direct_answer():
     store = SimilarityStoreMock()
-    query_dictionary = {
-        "query": "How should be the store funds be kept?",
-        "source": "usps_retail"
+    agent_results = run_agent(question="test_direct", client=fake_client, store=store, model="claude-opus-5-6")
+    assert agent_results == "Priority Mail Express refunds require Form 3533." 
 
-    }
-    context_searched = get_context_from_query_string(query_dictionary, store)
-    assert "6-8 Funds" in context_searched
-    assert "p. 26" in context_searched
-
-def test_similarity_search_no_source():
+def test_refusal_answer():
     store = SimilarityStoreMock()
-    query_dictionary = {
-        "query": "How should be the store funds be kept?",
-    }
-    context_searched = get_context_from_query_string(query_dictionary, store)
-    assert "5-3 Office Hours" in context_searched
-    assert "p. 20" in context_searched
+    agent_results = run_agent(question="test_refusal", client=fake_client, store=store, model="claude-opus-5-6")
+    assert agent_results == "Question: test_refusal was rejected."
+
+def test_one_tool_answer():
+    store = SimilarityStoreMock()
+    agent_results = run_agent(question="test_one_tool", client=fake_client, store=store, model="claude-opus-5-6")
+    assert agent_results == "Final result after used a tool once"
+
+def test_two_tools_answer():
+    store = SimilarityStoreMock()
+    agent_results = run_agent(question="test_two_tools", client=fake_client, store=store, model="claude-opus-5-6")
+    assert agent_results == "Final result after used a tool twice"
+    tool_msg = fake_client.last_messages[-1]
+    assert tool_msg["role"] == "user"
+    assert len(tool_msg["content"]) == 2
+    assert tool_msg["content"][0]["tool_use_id"] == "toolu_01_first"
+    assert tool_msg["content"][1]["tool_use_id"] == "toolu_02_second"
+
+def test_is_error_answer():
+    store = SimilarityStoreMock()
+    agent_results = run_agent(question="test_is_error", client=fake_client, store=store, model="claude-opus-5-6")
+    tool_msg = fake_client.last_messages[-1]
+    assert tool_msg["content"][0]["is_error"] == True
+    assert agent_results == "Final result after having an error"
+
+def test_agent_exceded_maximum_calls():
+    store = SimilarityStoreMock()
+    agent_results = run_agent(question="test_maximum_calls", client=fake_client, store=store, model="claude-opus-5-6")
+    assert agent_results == "Agent executed more calls to the tools than the maximum allowed"
