@@ -6,14 +6,14 @@ SEARCH_TOOL_PARMS = {
                     "The tool may be called many times as required by the model "
                     "The model will receive information from the operations manual for usps retail po-209_-_2023 with the title, section, pages, relevant text and breadcrumbs "
                     "The usps retail operations manual po-209_-_2023 contains information about Conduct Rules, Uniforms, Duties, Security and Safety, Equipment and Supplies "
-                     "Retails Training, Product Offerings(sales skills), Financial Accountabilities (employee responsibility, equipment, machine service manual, self-service kiosks, self-service only post office, postage products, " 
-                     "passports, banking, money orders, credit cards, ordering accountable paper and money orders, saleable and non saleable stock) "
-                     "Stamp Stock and Cash Accountability, Alternative Access Channels (self-service kiosks, stamps by mail, stamps by rural, go, phone) "
-                     "Postal alternatives, Refunds, exchanges, claims and inquiries (postage refunds, priority mail express refunds, service failure refunds, exchanges "
-                     " stamp exchanges, postal service fault, damaged in customer possession, items not exchangeable, inquiries and claims, mail fraud, unwanted mail "
-                     " sexually oriented mail, mail recovery center, first class mail, usps marketing mail, package service mail, priority mail express, postcards and postal cards) "
-                     " Philatelic, Mobile retail Vans"
-                    ), 
+                    "Retails Training, Product Offerings(sales skills), Financial Accountabilities (employee responsibility, equipment, machine service manual, self-service kiosks, self-service only post office, postage products, " 
+                    "passports, banking, money orders, credit cards, ordering accountable paper and money orders, saleable and non saleable stock) "
+                    "Stamp Stock and Cash Accountability, Alternative Access Channels (self-service kiosks, stamps by mail, stamps by rural, go, phone) "
+                    "Postal alternatives, Refunds, exchanges, claims and inquiries (postage refunds, priority mail express refunds, service failure refunds, exchanges "
+                    " stamp exchanges, postal service fault, damaged in customer possession, items not exchangeable, inquiries and claims, mail fraud, unwanted mail "
+                    " sexually oriented mail, mail recovery center, first class mail, usps marketing mail, package service mail, priority mail express, postcards and postal cards) "
+                    " Philatelic, Mobile retail Vans"
+                ), 
     "input_schema": {
         "type": "object",
         "properties": {
