@@ -1,4 +1,3 @@
-import pytest
 from v2_agent.agent import run_agent
 from test_tools_unit import SimilarityStoreMock
 from types import SimpleNamespace
@@ -95,13 +94,17 @@ def fake_create(**kwargs):
                         ]
                     )
         case "test_maximum_calls" :
-            return  SimpleNamespace(
-                            stop_reason="tool_use",
-                            content=[
-                            SimpleNamespace(type="text", text="Agent executed more calls to the tools than the maximum allowed")
-                        ]
-                    )
- 
+                return SimpleNamespace(
+                         stop_reason="tool_use",
+                         content=[
+                             SimpleNamespace(
+                                 type="tool_use",
+                                 id="toolu_01",
+                                 name="search_usps_retail_handbook",
+                                 input={"query": "stamp prices"} 
+                             )
+                         ]
+                     )
 
 fake_client = SimpleNamespace(
     beta=SimpleNamespace(messages=SimpleNamespace(create=fake_create))
@@ -109,8 +112,18 @@ fake_client = SimpleNamespace(
 
 def test_direct_answer():
     store = SimilarityStoreMock()
-    agent_results = run_agent(question="test_direct", client=fake_client, store=store, model="claude-opus-5-6")
+    max_calls_allowed = 1
+    calls = []
+    def counting_create(**kwargs):
+        calls.append(1)
+        return fake_create(**kwargs)
+        
+    counting_client = SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=counting_create))
+    )
+    agent_results = run_agent(question="test_direct", client=counting_client, store=store, model="claude-opus-5-6")
     assert agent_results == "Priority Mail Express refunds require Form 3533." 
+    assert len(calls) == max_calls_allowed
 
 def test_refusal_answer():
     store = SimilarityStoreMock()
@@ -140,6 +153,18 @@ def test_is_error_answer():
     assert agent_results == "Final result after having an error"
 
 def test_agent_exceded_maximum_calls():
+    max_calls_allowed = 3
+    calls = []
     store = SimilarityStoreMock()
-    agent_results = run_agent(question="test_maximum_calls", client=fake_client, store=store, model="claude-opus-5-6")
-    assert agent_results == "Agent executed more calls to the tools than the maximum allowed"
+    
+    def counting_create(**kwargs):
+        calls.append(1)
+        return fake_create(**kwargs)
+    
+    counting_client = SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=counting_create))
+    )
+
+    agent_results = run_agent(question="test_maximum_calls", client=counting_client, store=store, model="claude-opus-5-6", max_turns=max_calls_allowed)
+    assert "Agent executed more times than the maximum allowed" in agent_results
+    assert len(calls) == max_calls_allowed

@@ -12,8 +12,9 @@ def run_agent(question:str, client: Anthropic, store: Any, model:str, max_turns=
     messages=[{"role":"user", "content": question}]
 
     response_content_list = []
-    current_turn = 1
-    while current_turn <= max_turns:
+    current_turn = 0
+    while current_turn < max_turns:
+        current_turn += 1
         response = client.beta.messages.create(
                 model = model,
                 max_tokens = 16000,
@@ -61,10 +62,8 @@ def run_agent(question:str, client: Anthropic, store: Any, model:str, max_turns=
                     if block.type == "text":
                         response_content_list.append(block.text)
             break
-        current_turn += 1
-
-    if current_turn > max_turns:
-        response_content_list.append("Agent executed more calls to the tools than the maximum allowed")
+    else:
+        response_content_list.append(f"Agent executed more times than the maximum allowed, Maximum allowed: {max_turns}, Calls Made: {current_turn}")
 
     response_content = "\n".join(response_content_list)
     return response_content
